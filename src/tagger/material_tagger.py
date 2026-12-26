@@ -53,15 +53,15 @@ def tag_materials(limit: int | None = None, dry_run: bool = False) -> dict:
     result = {"tagged": 0, "skipped_no_image": skipped_no_image, "results": {}}
     for r in pending:
         images = jload(r["images"], [])
-        att = _first_image(images)
-        local = feishu_client.download_attachment(
-            r["record_id"], att["file_token"], att["name"], "materials", cache_dir
-        )
-        # 回填缓存路径到元数据
-        for im in images:
-            if im.get("file_token") == att["file_token"]:
-                im["local_path"] = local
         try:
+            att = _first_image(images)
+            local = feishu_client.download_attachment(
+                r["record_id"], att["file_token"], att["name"], "materials", cache_dir
+            )
+            # 回填缓存路径到元数据
+            for im in images:
+                if im.get("file_token") == att["file_token"]:
+                    im["local_path"] = local
             if provider is None:
                 provider = DoubaoVisionProvider()
             tags_result = provider.recognize(local, ele_cand, sty_cand)
