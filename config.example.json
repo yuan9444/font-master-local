@@ -1,0 +1,18 @@
+{
+  "base_token": "WeBOb7WBNaklqeszewIcLFcInXW",
+  "tables": {
+    "fonts": "tbl2y4byBEhGUi7h",
+    "materials": "tblQpQCSTurGQvPO",
+    "shops": "tblY6tpsiVFFqfVY"
+  },
+  "lark_cli": "C:\\Users\\28354\\AppData\\Roaming\\LarkShell\\aha\\users\\7a7ef2c1a39516f49781ad0e20e7af48\\doubao\\sandbox_envs_dir\\envs\\82f571b7-4499-483f-b668-c2f8fbbd4388\\override_dlcs\\lark-cli.exe",
+  "ark": {
+    "api_key": "在此填火山方舟 API Key",
+    "endpoint": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+    "model": "doubao-seed-1-6-vision-250815",
+    "max_tokens": 300
+  },
+  "cache_dir": "assets/cache",
+  "allow_new_tags": false,
+  "sync_interval": 15
+}
