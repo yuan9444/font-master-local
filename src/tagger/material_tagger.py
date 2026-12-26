@@ -23,6 +23,47 @@ def _dedup(seq: list[str]) -> list[str]:
     return list(dict.fromkeys([x for x in seq if x.strip()]))
 
 
+# 泛称 → 其细类标签；当最终标签里出现任一细类时，剔除对应的泛称
+GENERIC_TO_SUB = {
+    "花": frozenset({"四叶草", "樱花", "玫瑰", "百合", "郁金香", "向日葵", "牵牛花", "雏菊"}),
+    "水果": frozenset({"草莓", "苹果", "蜜瓜", "樱桃", "葡萄", "西瓜", "栗子", "橘子"}),
+    "甜点": frozenset({"蛋糕", "布丁", "饼干", "马卡龙", "巧克力", "冰淇淋", "糖果", "可颂", "面包", "团子"}),
+    "零食": frozenset({"饼干", "薯条", "坚果", "糖果"}),
+}
+
+
+def _drop_generic(tags: list[str]) -> list[str]:
+    """存在细类时剔除被替代的泛称标签。"""
+    tags = list(tags)
+    for generic, subs in GENERIC_TO_SUB.items():
+        if generic in tags and any(s in tags for s in subs):
+            tags.remove(generic)
+    return tags
+
+
+def cleanup_generic_tags(conn=None) -> dict:
+    """离线清理存量元素标签中的泛称（不调模型）；被细类覆盖的泛称剔除并置脏。"""
+    own = conn is None
+    if own:
+        conn = get_db()
+    rows = conn.execute("SELECT record_id, material_name, tags FROM materials").fetchall()
+    changed = {}
+    for r in rows:
+        old = jload(r["tags"], [])
+        new = _dedup(_drop_generic(old))
+        if new != old:
+            conn.execute(
+                "UPDATE materials SET tags=?, dirty=1, updated_at=datetime('now','localtime') WHERE record_id=?",
+                (jdump(new), r["record_id"]),
+            )
+            changed[r["record_id"]] = {"name": r["material_name"], "removed": sorted(set(old) - set(new))}
+    conn.commit()
+    if own:
+        conn.close()
+    return {"cleaned": len(changed), "results": changed}
+
+
+
 def tag_materials(limit: int | None = None, dry_run: bool = False) -> dict:
     cfg = load_config()
     cache_dir = os.path.join(ROOT, cfg["cache_dir"])
@@ -91,7 +132,7 @@ def tag_materials(limit: int | None = None, dry_run: bool = False) -> dict:
             new_ele = [t for t in new_ele if t in ele_cand]
             new_sty = [t for t in new_sty if t in sty_cand]
 
-        tags = _dedup(jload(r["tags"], []) + new_ele)
+        tags = _dedup(_drop_generic(jload(r["tags"], []) + new_ele))
         styles = _dedup(jload(r["styles"], []) + new_sty)
 
         if not dry_run:

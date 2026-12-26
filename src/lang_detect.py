@@ -49,20 +49,40 @@ def _coverage(chars: set, sample: str) -> float:
     return sum(1 for c in sample if ord(c) in chars) / len(sample)
 
 
+def _cnt_range(chars: set, lo: int, hi: int) -> int:
+    return sum(1 for c in chars if lo <= c <= hi)
+
+
+# 附加语种的绝对字符数下限；且需达到主体语种字符量的占比，避免附带字形被误判
+MIN_CHAR = 30
+BODY_RATIO = 0.15
+
+
 def detect_langs(chars: set) -> list[str]:
+    ja = _cnt_range(chars, 0x3040, 0x309F) + _cnt_range(chars, 0x30A0, 0x30FF)
+    ko = _cnt_range(chars, 0xAC00, 0xD7AF) + _cnt_range(chars, 0x1100, 0x11FF)
+    ru = _cnt_range(chars, 0x0400, 0x04FF)
+    zh = _cnt_range(chars, 0x4E00, 0x9FFF)
+    body = max(ja, ko, ru, zh, 1)
+
     langs = []
     if _coverage(chars, LATIN_LOWER) >= 0.8 and _coverage(chars, LATIN_UPPER) >= 0.8:
         langs.append("英文")
-    if _coverage(chars, HIRA) >= 0.3 or _coverage(chars, KATA) >= 0.3:
-        langs.append("日文")
-    if any(0xAC00 <= code <= 0xD7AF or 0x1100 <= code <= 0x11FF for code in chars):
+
+    def dominant(n: int) -> bool:
+        return n >= MIN_CHAR and n >= BODY_RATIO * body
+
+    if dominant(ko):
         langs.append("韩文")
-    if _coverage(chars, CYR) >= 0.2:
+    if dominant(ja):
+        langs.append("日文")
+    if dominant(ru):
         langs.append("俄文")
-    if _coverage(chars, SIMP) >= 0.5:
-        langs.append("简体中文")
-    if _coverage(chars, TRAD) >= 0.5:
-        langs.append("繁体中文")
+    if zh >= MIN_CHAR:
+        if _coverage(chars, SIMP) >= 0.5:
+            langs.append("简体中文")
+        if _coverage(chars, TRAD) >= 0.5:
+            langs.append("繁体中文")
     # 按固定合法顺序输出
     return [l for l in VALID_LANGS if l in langs]
 
@@ -70,7 +90,11 @@ def detect_langs(chars: set) -> list[str]:
 def _collect_fonts(cache_dir: str) -> list[str]:
     fonts = []
     for root, _, names in os.walk(cache_dir):
+        if "__MACOSX" in root:
+            continue
         for n in names:
+            if n.startswith("._"):
+                continue
             if n.lower().endswith(FONT_EXTS):
                 fonts.append(os.path.join(root, n))
     return sorted(set(fonts))
@@ -97,11 +121,13 @@ def _ensure_local(attachments: list[dict], record_id: str, cache_dir: str) -> st
     return rec_dir
 
 
-def detect_record(conn, record_id: str) -> list[str]:
-    """检测单条字体记录并回填 langs；返回判定语种。"""
-    row = conn.execute("SELECT font_files, langs FROM fonts WHERE record_id=?", (record_id,)).fetchone()
+def detect_record(conn, record_id: str, force: bool = False) -> list[str]:
+    """检测单条字体记录并回填 langs；返回判定语种。本地有未回写改动时不覆盖。"""
+    row = conn.execute("SELECT font_files, langs, dirty FROM fonts WHERE record_id=?", (record_id,)).fetchone()
     if not row:
         return []
+    if row["dirty"]:
+        return jload(row["langs"], [])
     attachments = jload(row["font_files"], [])
     if not attachments:
         return []
@@ -131,25 +157,25 @@ def detect_record(conn, record_id: str) -> list[str]:
     return langs
 
 
-def detect_pending(limit: int | None = None) -> dict:
-    """检测 langs 为空且带字体文件的记录。"""
+def detect_pending(limit: int | None = None, force: bool = False) -> dict:
+    """检测语种：默认只跑 langs 为空的记录；force=True 时连已有值的一起重扫（本地未回写改动除外）。"""
     conn = get_db()
     rows = conn.execute(
-        "SELECT record_id, font_name FROM fonts WHERE font_files IS NOT NULL AND font_files != '[]'"
+        "SELECT record_id, font_name, langs, dirty FROM fonts WHERE font_files IS NOT NULL AND font_files != '[]'"
     ).fetchall()
     pending = []
     for r in rows:
-        langs = jload(
-            conn.execute("SELECT langs FROM fonts WHERE record_id=?", (r["record_id"],)).fetchone()["langs"],
-            [],
-        )
-        if not langs:
-            pending.append(r)
+        if r["dirty"]:
+            continue
+        langs = jload(r["langs"], [])
+        if not force and langs:
+            continue
+        pending.append(r)
     if limit:
         pending = pending[:limit]
     done = {}
     for r in pending:
-        langs = detect_record(conn, r["record_id"])
+        langs = detect_record(conn, r["record_id"], force=force)
         done[r["record_id"]] = {"name": r["font_name"], "langs": langs}
     conn.close()
     return {"detected": len(done), "results": done}

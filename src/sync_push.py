@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 """本地改动回写飞书：把本地标脏的记录按字段映射批量写回，成功后清脏标记。"""
+import json
+
 from .db import get_db, jload
 from . import feishu_client
+
+# 每批 JSON 的字符上限，避免 Windows 命令行参数超长（WinError 206）
+CHUNK_CHARS = 8000
 
 # 本地列 -> (飞书字段名, 类型)；类型: multi/single/text/number
 MATERIAL_FIELDS = {
@@ -63,17 +68,36 @@ def _push_table(conn, table: str, mapping: dict, table_key: str) -> int:
         if body:
             updates[r["record_id"]] = body
 
-    items = list(updates.items())
-    for i in range(0, len(items), 200):  # 批量上限 200
-        batch = dict(items[i:i + 200])
-        feishu_client.batch_update(table_key, batch)
+    def _mark_clean(record_ids):
+        for rid in record_ids:
+            conn.execute(
+                f"UPDATE {table} SET dirty=0, updated_at=datetime('now','localtime') WHERE record_id=?",
+                (rid,),
+            )
+        conn.commit()
 
-    for r in rows:
-        conn.execute(
-            f"UPDATE {table} SET dirty=0, updated_at=datetime('now','localtime') WHERE record_id=?",
-            (r["record_id"],),
-        )
-    conn.commit()
+    items = list(updates.items())
+    pushed = 0
+    batch: dict = {}
+    size = 2  # update_records 外壳括号
+    for rid, body in items:
+        piece = len(json.dumps({rid: body}, ensure_ascii=False))
+        if batch and size + piece > CHUNK_CHARS:
+            feishu_client.batch_update(table_key, batch)
+            _mark_clean(batch.keys())
+            pushed += len(batch)
+            batch, size = {}, 2
+        batch[rid] = body
+        size += piece
+    if batch:
+        feishu_client.batch_update(table_key, batch)
+        _mark_clean(batch.keys())
+        pushed += len(batch)
+
+    # 没有可写字段的脏记录直接清脏，避免卡住后续轮次
+    empty = [r["record_id"] for r in rows if r["record_id"] not in updates]
+    if empty:
+        _mark_clean(empty)
     return len(rows)
 
 

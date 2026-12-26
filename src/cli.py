@@ -21,12 +21,17 @@ def _cmd_migrate(_args):
 
 
 def _cmd_lang_detect(args):
-    print("语种检测:", json.dumps(lang_detect.detect_pending(limit=args.limit), ensure_ascii=False, indent=2))
+    print("语种检测:", json.dumps(lang_detect.detect_pending(limit=args.limit, force=args.force), ensure_ascii=False, indent=2))
 
 
 def _cmd_tag(args):
     from .tagger.material_tagger import tag_materials
     print("标签回填:", json.dumps(tag_materials(limit=args.limit, dry_run=args.dry), ensure_ascii=False, indent=2))
+
+
+def _cmd_cleanup(_args):
+    from .tagger.material_tagger import cleanup_generic_tags
+    print("泛称清理:", json.dumps(cleanup_generic_tags(), ensure_ascii=False, indent=2))
 
 
 def _cmd_push(_args):
@@ -106,12 +111,15 @@ def main():
 
     pd = sub.add_parser("lang-detect")
     pd.add_argument("--limit", type=int, default=None)
+    pd.add_argument("--force", action="store_true", help="已有语种值的也强制重扫")
     pd.set_defaults(func=_cmd_lang_detect)
 
     pt = sub.add_parser("tag")
     pt.add_argument("--limit", type=int, default=None)
     pt.add_argument("--dry", action="store_true")
     pt.set_defaults(func=_cmd_tag)
+
+    sub.add_parser("cleanup").set_defaults(func=_cmd_cleanup)
 
     pl = sub.add_parser("list")
     pl.add_argument("table", choices=["materials", "fonts", "shops"])
