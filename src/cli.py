@@ -38,6 +38,11 @@ def _cmd_tag_set(args):
     print("本地更新:", json.dumps(local_edit.set_material_tags(args.record_id, tags), ensure_ascii=False))
 
 
+def _cmd_style_set(args):
+    styles = [t for t in args.styles.split(",") if t.strip()]
+    print("本地更新:", json.dumps(local_edit.set_material_styles(args.record_id, styles), ensure_ascii=False))
+
+
 def _cmd_lang_set(args):
     langs = [t for t in args.langs.split(",") if t.strip()]
     print("本地更新:", json.dumps(local_edit.set_font_langs(args.record_id, langs), ensure_ascii=False))
@@ -49,7 +54,7 @@ def _cmd_list(args):
     q = (args.q or "").strip()
     like = f"%{q}%"
     if table == "materials":
-        sql = "SELECT record_id, material_name, shop, price, tags FROM materials"
+        sql = "SELECT record_id, material_name, shop, price, tags, styles FROM materials"
         where = " WHERE material_name LIKE ?" if q else ""
         rows = conn.execute(sql + where, (like,) if q else ()).fetchall()
     elif table == "fonts":
@@ -124,6 +129,11 @@ def main():
     ptg.add_argument("record_id")
     ptg.add_argument("--tags", required=True, help="逗号分隔的元素标签")
     ptg.set_defaults(func=_cmd_tag_set)
+
+    psy = sub.add_parser("style-set")
+    psy.add_argument("record_id")
+    psy.add_argument("--styles", required=True, help="逗号分隔的风格标签")
+    psy.set_defaults(func=_cmd_style_set)
 
     plg = sub.add_parser("lang-set")
     plg.add_argument("record_id")

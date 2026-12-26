@@ -14,5 +14,6 @@
   },
   "cache_dir": "assets/cache",
   "allow_new_tags": false,
+  "tag_batch": 30,
   "sync_interval": 15
 }

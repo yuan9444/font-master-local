@@ -2,13 +2,21 @@
 """火山方舟豆包视觉模型 Provider（OpenAI 兼容接口，标准库 urllib 实现）。"""
 import base64
 import json
-import mimetypes
 import os
 import re
+import time
 import urllib.request
+import urllib.error
+from io import BytesIO
+
+from PIL import Image
 
 from ..db import load_config
 from .base import VisionProvider
+
+MAX_SIDE = 1024          # 送模型前图片长边上限
+JPEG_QUALITY = 85
+MAX_ATTEMPTS = 2         # 超时/网络失败重试次数
 
 
 class DoubaoVisionProvider(VisionProvider):
@@ -24,34 +32,56 @@ class DoubaoVisionProvider(VisionProvider):
 
     @staticmethod
     def _data_url(image_path: str) -> str:
-        mime, _ = mimetypes.guess_type(image_path)
-        mime = mime or "image/jpeg"
-        with open(image_path, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("utf-8")
-        return f"data:{mime};base64,{b64}"
+        """读图，压缩到长边上限并转 JPEG，返回 base64 data URL，降低上传体积与 token。"""
+        img = Image.open(image_path)
+        img = img.convert("RGB")
+        long = max(img.size)
+        if long > MAX_SIDE:
+            ratio = MAX_SIDE / long
+            img = img.resize(
+                (round(img.size[0] * ratio), round(img.size[1] * ratio)),
+                Image.LANCZOS,
+            )
+        buf = BytesIO()
+        img.save(buf, format="JPEG", quality=JPEG_QUALITY)
+        b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+        return f"data:image/jpeg;base64,{b64}"
 
     @staticmethod
-    def _parse_tags(text: str) -> list[str]:
+    def _parse_result(text: str) -> dict:
+        """解析模型返回，返回 {"elements": [...], "styles": [...]}；兼容纯数组旧格式。"""
         if not text:
-            return []
+            return {"elements": [], "styles": []}
+        m = re.search(r"\{.*\}", text, re.S)
+        if m:
+            try:
+                data = json.loads(m.group(0))
+                elements = [str(x).strip() for x in data.get("elements", []) if str(x).strip()]
+                styles = [str(x).strip() for x in data.get("styles", []) if str(x).strip()]
+                return {"elements": elements, "styles": styles}
+            except json.JSONDecodeError:
+                pass
         m = re.search(r"\[.*?\]", text, re.S)
-        if not m:
-            return []
-        try:
-            data = json.loads(m.group(0))
-            return [str(x).strip() for x in data if str(x).strip()]
-        except json.JSONDecodeError:
-            return []
+        if m:
+            try:
+                return {"elements": [str(x).strip() for x in json.loads(m.group(0)) if str(x).strip()], "styles": []}
+            except json.JSONDecodeError:
+                return {"elements": [], "styles": []}
+        return {"elements": [], "styles": []}
 
-    def recognize(self, image_path: str, candidates: list[str]) -> list[str]:
+    def recognize(self, image_path: str, element_candidates: list[str],
+                  style_candidates: list[str]) -> dict:
         if not os.path.exists(image_path):
             raise FileNotFoundError(image_path)
-        cand = "、".join(candidates)
+        ele_cand = "、".join(element_candidates)
+        sty_cand = "、".join(style_candidates)
         prompt = (
-            "你是素材标签标注助手。观察这张图片，从下面候选标签里挑选确实出现的元素标签，"
-            "可多选，覆盖题材风格、场景、角色/动物、物件装饰、食物饮品；只选候选内有的，不要编造近义词。\n"
-            f"候选标签：{cand}\n"
-            "只输出一个 JSON 字符串数组，例如 [\"小猫\",\"蛋糕\"]，不要输出解释或其他内容。"
+            "你是素材标签标注助手。观察这张图片，分两类打标签，都只能从候选里挑选，不要编造近义词，没有合适的就留空数组。\n"
+            "1) elements 元素标签：画面里出现的具体物件、角色/动物、食物饮品、装饰物件，挑最贴切的 1~6 个。\n"
+            "2) styles 风格标签：素材的题材场景、氛围情绪、画风表现，挑最贴切的 1~5 个，宁缺毋滥。\n"
+            f"元素候选：{ele_cand}\n"
+            f"风格候选：{sty_cand}\n"
+            '只输出一个 JSON 对象，格式 {"elements":[...],"styles":[...]}，不要输出解释或其他内容。'
         )
         body = {
             "model": self.model,
@@ -74,7 +104,16 @@ class DoubaoVisionProvider(VisionProvider):
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        content = payload["choices"][0]["message"]["content"]
-        return self._parse_tags(content)
+
+        last_err = None
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                with urllib.request.urlopen(req, timeout=150) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                content = payload["choices"][0]["message"]["content"]
+                return self._parse_result(content)
+            except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as e:
+                last_err = e
+                if attempt < MAX_ATTEMPTS - 1:
+                    time.sleep(2)
+        raise last_err

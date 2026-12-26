@@ -6,6 +6,7 @@ from . import feishu_client
 # 本地列 -> (飞书字段名, 类型)；类型: multi/single/text/number
 MATERIAL_FIELDS = {
     "tags": ("元素标签", "multi"),
+    "styles": ("风格标签", "multi"),
     "remark": ("备注", "text"),
     "price": ("价格(元)", "number"),
     "order_no": ("订单号", "text"),

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""素材元素标签批量回填：读取未打标签且带图的素材，调视觉模型识别并回填。"""
+"""素材标签批量回填：读取未打全标签且带图的素材，调视觉模型同时识别元素标签与风格标签。"""
 import json
 import os
 
@@ -8,13 +8,19 @@ from .. import feishu_client
 from .doubao_vision import DoubaoVisionProvider
 
 
-def _candidates(conn) -> list[str]:
-    rows = conn.execute("SELECT tag FROM tag_dict WHERE category='元素标签' ORDER BY tag").fetchall()
+def _candidates(conn, category: str) -> list[str]:
+    rows = conn.execute(
+        "SELECT tag FROM tag_dict WHERE category=? ORDER BY tag", (category,)
+    ).fetchall()
     return [r["tag"] for r in rows]
 
 
 def _first_image(images: list[dict]):
     return images[0] if images else None
+
+
+def _dedup(seq: list[str]) -> list[str]:
+    return list(dict.fromkeys([x for x in seq if x.strip()]))
 
 
 def tag_materials(limit: int | None = None, dry_run: bool = False) -> dict:
@@ -24,18 +30,23 @@ def tag_materials(limit: int | None = None, dry_run: bool = False) -> dict:
     provider = None  # 懒加载：真正调用模型前再初始化，便于无 Key 时预检
 
     conn = get_db()
-    candidates = _candidates(conn)
-    rows = conn.execute("SELECT record_id, material_name, images, tags FROM materials").fetchall()
+    ele_cand = _candidates(conn, "元素标签")
+    sty_cand = _candidates(conn, "风格标签")
+    rows = conn.execute(
+        "SELECT record_id, material_name, images, tags, styles FROM materials"
+    ).fetchall()
+
     pending = []
     skipped_no_image = 0
     for r in rows:
-        if jload(r["tags"], []):
-            continue
+        tags = jload(r["tags"], [])
+        styles = jload(r["styles"], [])
         images = jload(r["images"], [])
         if not images:
             skipped_no_image += 1
             continue
-        pending.append(r)
+        if not tags or not styles:
+            pending.append(r)
     if limit:
         pending = pending[:limit]
 
@@ -53,30 +64,47 @@ def tag_materials(limit: int | None = None, dry_run: bool = False) -> dict:
         try:
             if provider is None:
                 provider = DoubaoVisionProvider()
-            tags = provider.recognize(local, candidates)
+            tags_result = provider.recognize(local, ele_cand, sty_cand)
         except Exception as e:
             result["results"][r["record_id"]] = {"name": r["material_name"], "error": str(e)[:200]}
             continue
 
-        if not allow_new:
-            tags = [t for t in tags if t in candidates]
-        else:
-            for t in tags:
-                if t not in candidates:
+        new_ele = tags_result.get("elements", [])
+        new_sty = tags_result.get("styles", [])
+
+        if allow_new:
+            for t in new_ele:
+                if t not in ele_cand:
                     conn.execute(
                         "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, '元素标签', 'model')",
                         (t,),
                     )
-                    candidates.append(t)
+                    ele_cand.append(t)
+            for t in new_sty:
+                if t not in sty_cand:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, '风格标签', 'model')",
+                        (t,),
+                    )
+                    sty_cand.append(t)
+        else:
+            new_ele = [t for t in new_ele if t in ele_cand]
+            new_sty = [t for t in new_sty if t in sty_cand]
+
+        tags = _dedup(jload(r["tags"], []) + new_ele)
+        styles = _dedup(jload(r["styles"], []) + new_sty)
 
         if not dry_run:
             conn.execute(
-                "UPDATE materials SET tags=?, images=?, dirty=1, updated_at=datetime('now','localtime') WHERE record_id=?",
-                (jdump(tags), jdump(images), r["record_id"]),
+                "UPDATE materials SET tags=?, styles=?, images=?, dirty=1, "
+                "updated_at=datetime('now','localtime') WHERE record_id=?",
+                (jdump(tags), jdump(styles), jdump(images), r["record_id"]),
             )
             conn.commit()
         result["tagged"] += 1
-        result["results"][r["record_id"]] = {"name": r["material_name"], "tags": tags}
+        result["results"][r["record_id"]] = {
+            "name": r["material_name"], "tags": tags, "styles": styles,
+        }
 
     conn.close()
     return result

@@ -16,10 +16,12 @@ from .tagger.material_tagger import tag_materials
 def sync_once() -> dict:
     """执行一轮完整增量闭环，单步失败不中断其他步骤。"""
     result = {}
+    cfg = load_config()
+    batch = cfg.get("tag_batch", 30)
     result["migrate"] = migrate.migrate_all()
     result["lang"] = lang_detect.detect_pending()
     try:
-        result["tag"] = tag_materials()
+        result["tag"] = tag_materials(limit=batch)
     except Exception as e:  # 未配置 Key / 模型异常不阻断闭环
         result["tag"] = {"error": str(e)[:200]}
     result["push"] = sync_push.push_all()

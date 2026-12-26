@@ -163,19 +163,19 @@ def migrate_materials(conn):
         conn.execute(
             """
             INSERT INTO materials (
-                record_id, material_name, end_time, price, remark, purchase_time, images, tags,
+                record_id, material_name, end_time, price, remark, purchase_time, images, tags, styles,
                 netdisk_link, license_scope, shop, order_no, pay_method, payment_vouchers, updated_at
             ) VALUES (
-                :record_id, :material_name, :end_time, :price, :remark, :purchase_time, :images, :tags,
+                :record_id, :material_name, :end_time, :price, :remark, :purchase_time, :images, :tags, :styles,
                 :netdisk_link, :license_scope, :shop, :order_no, :pay_method, :payment_vouchers,
                 datetime('now','localtime')
             )
             ON CONFLICT(record_id) DO UPDATE SET
                 material_name=excluded.material_name, end_time=excluded.end_time, price=excluded.price,
                 remark=excluded.remark, purchase_time=excluded.purchase_time, images=excluded.images,
-                tags=excluded.tags, netdisk_link=excluded.netdisk_link, license_scope=excluded.license_scope,
-                shop=excluded.shop, order_no=excluded.order_no, pay_method=excluded.pay_method,
-                payment_vouchers=excluded.payment_vouchers, updated_at=excluded.updated_at
+                tags=excluded.tags, styles=excluded.styles, netdisk_link=excluded.netdisk_link,
+                license_scope=excluded.license_scope, shop=excluded.shop, order_no=excluded.order_no,
+                pay_method=excluded.pay_method, payment_vouchers=excluded.payment_vouchers, updated_at=excluded.updated_at
             """,
             {
                 "record_id": r["record_id"],
@@ -186,6 +186,7 @@ def migrate_materials(conn):
                 "purchase_time": as_text(r.get("购买时间")),
                 "images": jdump(as_attachments(r.get("宣图"))),
                 "tags": jdump(as_list(r.get("元素标签"))),
+                "styles": jdump(as_list(r.get("风格标签"))),
                 "netdisk_link": as_text(r.get("网盘链接")),
                 "license_scope": as_single(r.get("授权范围")),
                 "shop": as_single(r.get("店铺")),
@@ -271,20 +272,26 @@ def recompute_derived(conn):
 
 
 def import_tag_dict(conn):
-    """导入元素标签种子词表；同时把存量已用选项补进字典。"""
-    seed = os.path.join(SEED_DIR, "element_tags.json")
-    if os.path.exists(seed):
-        data = json.load(open(seed, encoding="utf-8"))
-        for opt in data.get("options", []):
-            conn.execute(
-                "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, ?, ?)",
-                (opt["name"], "元素标签", "seed"),
-            )
-    for row in conn.execute("SELECT tags FROM materials"):
+    """导入元素/风格种子词表；同时把存量已用选项补进字典。"""
+    for seed_name, category in [("element_tags.json", "元素标签"), ("style_tags.json", "风格标签")]:
+        seed = os.path.join(SEED_DIR, seed_name)
+        if os.path.exists(seed):
+            data = json.load(open(seed, encoding="utf-8"))
+            for opt in data.get("options", []):
+                conn.execute(
+                    "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, ?, ?)",
+                    (opt["name"], category, "seed"),
+                )
+    for row in conn.execute("SELECT tags, styles FROM materials"):
         for t in jload(row["tags"], []):
             conn.execute(
                 "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, ?, ?)",
                 (t, "元素标签", "existing"),
+            )
+        for t in jload(row["styles"], []):
+            conn.execute(
+                "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, ?, ?)",
+                (t, "风格标签", "existing"),
             )
     for row in conn.execute("SELECT langs FROM fonts"):
         for t in jload(row["langs"], []):

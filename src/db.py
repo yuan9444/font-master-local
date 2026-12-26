@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS materials (
   purchase_time     TEXT,
   images            TEXT,        -- JSON 宣图附件
   tags              TEXT,        -- JSON 多选 元素标签
+  styles            TEXT,        -- JSON 多选 风格标签
   netdisk_link      TEXT,
   license_scope     TEXT,
   shop              TEXT,        -- 单选 店铺
@@ -114,7 +115,7 @@ def load_config() -> dict:
 
 def _ensure_columns(conn: sqlite3.Connection):
     """老库补列：新增列在已存在的表上用 ALTER TABLE 兜底。"""
-    for table, col in [("fonts", "dirty"), ("materials", "dirty")]:
+    for table, col in [("fonts", "dirty"), ("materials", "dirty"), ("materials", "styles")]:
         cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
         if col not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
