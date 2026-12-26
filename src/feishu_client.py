@@ -80,7 +80,7 @@ def download_attachment(record_id: str, file_token: str, name: str,
     local = os.path.join(out_dir, name)
     if not os.path.exists(local):
         last_err = None
-        for attempt in range(2):  # 瞬时接口解析错误重试一次
+        for attempt in range(3):  # 瞬时 token 过期 / 接口解析错误重试
             try:
                 _run([
                     "+record-download-attachment",
@@ -94,8 +94,8 @@ def download_attachment(record_id: str, file_token: str, name: str,
                 break
             except Exception as e:
                 last_err = e
-                if attempt == 0:
-                    time.sleep(1)
+                if attempt < 2:
+                    time.sleep(1 + attempt)
                 else:
                     raise
     return local

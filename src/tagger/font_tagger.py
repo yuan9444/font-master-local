@@ -7,6 +7,7 @@
 - 本地有未回写改动（dirty=1）的记录不覆盖；无预览图的字体跳过。
 """
 import os
+import time
 
 from ..db import get_db, jdump, jload, load_config, ROOT
 from .. import feishu_client
@@ -65,6 +66,7 @@ def tag_fonts(limit: int | None = None, dry_run: bool = False, force: bool = Fal
 
     result = {"tagged": 0, "skipped_no_image": skipped_no_image, "results": {}}
     for r in pending:
+        time.sleep(0.8)  # 控制请求频率，避免连续下载触发限流 / token 连锁过期
         prev = jload(r["preview_images"], [])
         try:
             att = prev[0]
@@ -95,7 +97,10 @@ def tag_fonts(limit: int | None = None, dry_run: bool = False, force: bool = Fal
 
         existing = jload(r["tags"], [])
         keep_lang, keep_styles = _split_lang(existing)
-        merged = _dedup(keep_lang + keep_styles + new_styles)
+        # force 全量重打：风格词以模型本次判定为准（旧不准标签一并纠正）；
+        # 非 force：仅补空缺，保留已有风格词。语种词始终保留。
+        old_styles = [] if force else keep_styles
+        merged = _dedup(keep_lang + old_styles + new_styles)
 
         if not dry_run:
             conn.execute(

@@ -58,6 +58,11 @@ def _cmd_lang_set(args):
     print("本地更新:", json.dumps(local_edit.set_font_langs(args.record_id, langs), ensure_ascii=False))
 
 
+def _cmd_font_tag_set(args):
+    styles = [t for t in args.styles.split(",") if t.strip()]
+    print("本地更新:", json.dumps(local_edit.set_font_tags(args.record_id, styles), ensure_ascii=False))
+
+
 def _cmd_list(args):
     conn = get_db()
     table = {"materials": "materials", "fonts": "fonts", "shops": "shops"}[args.table]
@@ -158,6 +163,11 @@ def main():
     plg.add_argument("record_id")
     plg.add_argument("--langs", required=True, help="逗号分隔的语种")
     plg.set_defaults(func=_cmd_lang_set)
+
+    pft = sub.add_parser("font-tag-set")
+    pft.add_argument("record_id")
+    pft.add_argument("--styles", required=True, help="逗号分隔的字体风格标签（语种词自动保留）")
+    pft.set_defaults(func=_cmd_font_tag_set)
 
     args = p.parse_args()
     args.func(args)

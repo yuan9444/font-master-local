@@ -81,3 +81,30 @@ def set_font_langs(record_id: str, langs: list[str]) -> dict:
     conn.commit()
     conn.close()
     return {"record_id": record_id, "langs": clean, "skipped_unknown": unknown}
+
+
+# 标签列里属于语种的词：手动编辑风格词时原样保留，不清出
+_LANG_WORDS = {"简体中文", "繁体中文", "日文", "韩文", "英文", "俄文", "法文", "德文", "中文"}
+
+
+def set_font_tags(record_id: str, styles: list[str]) -> dict:
+    """手动修正字体风格标签；现有语种词保留，风格词按「标签」词表校验后置脏。"""
+    conn = get_db()
+    row = conn.execute("SELECT tags FROM fonts WHERE record_id=?", (record_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise KeyError(f"字体不存在: {record_id}")
+    known = {r["tag"] for r in conn.execute("SELECT tag FROM tag_dict WHERE category='标签'")}
+    existing = jload(row["tags"], [])
+    keep_lang = [t for t in existing if t in _LANG_WORDS]
+    clean = [t.strip() for t in styles if t.strip()]
+    skipped = [t for t in clean if t not in known]
+    clean = [t for t in clean if t in known]
+    merged = list(dict.fromkeys(keep_lang + clean))
+    conn.execute(
+        "UPDATE fonts SET tags=?, dirty=1, updated_at=datetime('now','localtime') WHERE record_id=?",
+        (jdump(merged), record_id),
+    )
+    conn.commit()
+    conn.close()
+    return {"record_id": record_id, "tags": merged, "skipped_unknown": skipped}
