@@ -272,8 +272,12 @@ def recompute_derived(conn):
 
 
 def import_tag_dict(conn):
-    """导入元素/风格种子词表；同时把存量已用选项补进字典。"""
-    for seed_name, category in [("element_tags.json", "元素标签"), ("style_tags.json", "风格标签")]:
+    """导入元素/风格/字体种子词表；同时把存量已用选项补进字典。"""
+    for seed_name, category in [
+        ("element_tags.json", "元素标签"),
+        ("style_tags.json", "风格标签"),
+        ("font_tags.json", "标签"),
+    ]:
         seed = os.path.join(SEED_DIR, seed_name)
         if os.path.exists(seed):
             data = json.load(open(seed, encoding="utf-8"))
@@ -298,6 +302,12 @@ def import_tag_dict(conn):
             conn.execute(
                 "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, ?, ?)",
                 (t, "支持语种", "existing"),
+            )
+    for row in conn.execute("SELECT tags FROM fonts"):
+        for t in jload(row["tags"], []):
+            conn.execute(
+                "INSERT OR IGNORE INTO tag_dict (tag, category, source) VALUES (?, ?, ?)",
+                (t, "标签", "existing"),
             )
     conn.commit()
 

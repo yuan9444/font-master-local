@@ -8,6 +8,7 @@
 import json
 import os
 import subprocess
+import time
 
 from .db import load_config
 
@@ -78,13 +79,23 @@ def download_attachment(record_id: str, file_token: str, name: str,
     os.makedirs(out_dir, exist_ok=True)
     local = os.path.join(out_dir, name)
     if not os.path.exists(local):
-        _run([
-            "+record-download-attachment",
-            "--base-token", BASE_TOKEN,
-            "--table-id", table_id,
-            "--record-id", record_id,
-            "--file-token", file_token,
-            "--output", out_dir,
-            "--as", "user",
-        ])
+        last_err = None
+        for attempt in range(2):  # 瞬时接口解析错误重试一次
+            try:
+                _run([
+                    "+record-download-attachment",
+                    "--base-token", BASE_TOKEN,
+                    "--table-id", table_id,
+                    "--record-id", record_id,
+                    "--file-token", file_token,
+                    "--output", out_dir,
+                    "--as", "user",
+                ])
+                break
+            except Exception as e:
+                last_err = e
+                if attempt == 0:
+                    time.sleep(1)
+                else:
+                    raise
     return local

@@ -69,6 +69,76 @@ class DoubaoVisionProvider(VisionProvider):
                 return {"elements": [], "styles": []}
         return {"elements": [], "styles": []}
 
+    @staticmethod
+    def _parse_tags(text: str) -> list[str]:
+        """解析模型返回的单组标签列表；兼容 {"tags":[...]} 与纯数组。"""
+        if not text:
+            return []
+        m = re.search(r"\{.*\}", text, re.S)
+        if m:
+            try:
+                data = json.loads(m.group(0))
+                for key in ("tags", "styles", "elements"):
+                    if isinstance(data.get(key), list):
+                        return [str(x).strip() for x in data[key] if str(x).strip()]
+            except json.JSONDecodeError:
+                pass
+        m = re.search(r"\[.*?\]", text, re.S)
+        if m:
+            try:
+                return [str(x).strip() for x in json.loads(m.group(0)) if str(x).strip()]
+            except json.JSONDecodeError:
+                pass
+        return []
+
+    def recognize_font(self, image_path: str, candidates: list[str]) -> list[str]:
+        """看字体样张截图，返回字形骨架 / 风格气质标签。"""
+        if not os.path.exists(image_path):
+            raise FileNotFoundError(image_path)
+        cand = "、".join(candidates)
+        prompt = (
+            "你是字体风格标注助手。观察这张字体样张截图（通常上方是一行样张字符、下方是字符网格），"
+            "判断字形骨架与风格气质，只能从候选里挑选，不要编造近义词，没有合适的就留空数组。\n"
+            "可从字形结构（无衬线体/衬线体/圆体/手写体/书法体/笔刷体/像素体/卡通体等）与气质观感"
+            "（可爱/优雅/复古/现代/清新/装饰/圆润等）两方面判断，挑最贴切的 1~4 个，宁缺毋滥。\n"
+            f"候选：{cand}\n"
+            '只输出一个 JSON 对象，格式 {"tags":[...]}，不要输出解释或其他内容。'
+        )
+        body = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "temperature": 0.1,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": self._data_url(image_path)}},
+                ],
+            }],
+        }
+        req = urllib.request.Request(
+            self.endpoint,
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+
+        last_err = None
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                with urllib.request.urlopen(req, timeout=150) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                content = payload["choices"][0]["message"]["content"]
+                return self._parse_tags(content)
+            except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as e:
+                last_err = e
+                if attempt < MAX_ATTEMPTS - 1:
+                    time.sleep(2)
+        raise last_err
+
     def recognize(self, image_path: str, element_candidates: list[str],
                   style_candidates: list[str]) -> dict:
         if not os.path.exists(image_path):

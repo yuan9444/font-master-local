@@ -29,6 +29,11 @@ def _cmd_tag(args):
     print("标签回填:", json.dumps(tag_materials(limit=args.limit, dry_run=args.dry), ensure_ascii=False, indent=2))
 
 
+def _cmd_font_tag(args):
+    from .tagger.font_tagger import tag_fonts
+    print("字体标签回填:", json.dumps(tag_fonts(limit=args.limit, dry_run=args.dry, force=args.force), ensure_ascii=False, indent=2))
+
+
 def _cmd_cleanup(_args):
     from .tagger.material_tagger import cleanup_generic_tags
     print("泛称清理:", json.dumps(cleanup_generic_tags(), ensure_ascii=False, indent=2))
@@ -118,6 +123,12 @@ def main():
     pt.add_argument("--limit", type=int, default=None)
     pt.add_argument("--dry", action="store_true")
     pt.set_defaults(func=_cmd_tag)
+
+    pft = sub.add_parser("font-tag")
+    pft.add_argument("--limit", type=int, default=None)
+    pft.add_argument("--dry", action="store_true")
+    pft.add_argument("--force", action="store_true", help="已有风格词的也强制重打")
+    pft.set_defaults(func=_cmd_font_tag)
 
     sub.add_parser("cleanup").set_defaults(func=_cmd_cleanup)
 

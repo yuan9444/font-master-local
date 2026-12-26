@@ -13,6 +13,7 @@ from datetime import datetime
 from . import migrate, lang_detect, sync_push
 from .db import load_config, ROOT
 from .tagger.material_tagger import tag_materials
+from .tagger.font_tagger import tag_fonts
 
 LOG_PATH = os.path.join(ROOT, "data", "sync.log")
 
@@ -41,6 +42,10 @@ def sync_once() -> dict:
         result["tag"] = tag_materials(limit=batch)
     except Exception as e:  # 未配置 Key / 模型异常不阻断闭环
         result["tag"] = {"error": str(e)[:200]}
+    try:
+        result["font_tag"] = tag_fonts(limit=batch)
+    except Exception as e:
+        result["font_tag"] = {"error": str(e)[:200]}
     result["push"] = sync_push.push_all()
     return result
 
