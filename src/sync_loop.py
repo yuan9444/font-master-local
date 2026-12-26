@@ -6,11 +6,28 @@
 """
 import argparse
 import json
+import os
 import time
+from datetime import datetime
 
 from . import migrate, lang_detect, sync_push
-from .db import load_config
+from .db import load_config, ROOT
 from .tagger.material_tagger import tag_materials
+
+LOG_PATH = os.path.join(ROOT, "data", "sync.log")
+
+
+def log(line: str):
+    """同时输出到 stdout 并追加写入 data/sync.log。"""
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    text = f"[{stamp}] {line}"
+    print(text, flush=True)
+    try:
+        os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+    except OSError:
+        pass
 
 
 def sync_once() -> dict:
@@ -31,9 +48,9 @@ def sync_once() -> dict:
 def run_loop(interval_min: float):
     while True:
         try:
-            print(json.dumps(sync_once(), ensure_ascii=False), flush=True)
+            log(json.dumps(sync_once(), ensure_ascii=False))
         except Exception as e:
-            print(f"[sync] 轮次失败: {e}", flush=True)
+            log(f"[sync] 轮次失败: {e}")
         time.sleep(interval_min * 60)
 
 
@@ -42,11 +59,10 @@ if __name__ == "__main__":
     p.add_argument("--once", action="store_true", help="只跑一轮后退出")
     p.add_argument("--interval", type=float, default=None, help="循环间隔（分钟），默认读配置")
     args = p.parse_args()
-
     if args.once:
-        print(json.dumps(sync_once(), ensure_ascii=False, indent=2))
+        log(json.dumps(sync_once(), ensure_ascii=False, indent=2))
     else:
         cfg = load_config()
         interval = args.interval or cfg.get("sync_interval", 15)
-        print(f"[sync] 常驻启动，间隔 {interval} 分钟", flush=True)
+        log(f"[sync] 常驻启动，间隔 {interval} 分钟")
         run_loop(interval)
