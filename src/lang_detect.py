@@ -117,10 +117,16 @@ def detect_record(conn, record_id: str) -> list[str]:
     for fp in fonts:
         chars |= cmap_chars(fp)
     langs = detect_langs(chars)
-    conn.execute(
-        "UPDATE fonts SET langs=?, updated_at=datetime('now','localtime') WHERE record_id=?",
-        (__import__("json").dumps(langs, ensure_ascii=False), record_id),
-    )
+    if langs:
+        conn.execute(
+            "UPDATE fonts SET langs=?, dirty=1, updated_at=datetime('now','localtime') WHERE record_id=?",
+            (__import__("json").dumps(langs, ensure_ascii=False), record_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE fonts SET langs=?, updated_at=datetime('now','localtime') WHERE record_id=?",
+            (__import__("json").dumps(langs, ensure_ascii=False), record_id),
+        )
     conn.commit()
     return langs
 

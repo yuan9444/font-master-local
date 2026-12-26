@@ -71,7 +71,7 @@ def tag_materials(limit: int | None = None, dry_run: bool = False) -> dict:
 
         if not dry_run:
             conn.execute(
-                "UPDATE materials SET tags=?, images=?, updated_at=datetime('now','localtime') WHERE record_id=?",
+                "UPDATE materials SET tags=?, images=?, dirty=1, updated_at=datetime('now','localtime') WHERE record_id=?",
                 (jdump(tags), jdump(images), r["record_id"]),
             )
             conn.commit()

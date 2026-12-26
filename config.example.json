@@ -9,7 +9,7 @@
   "ark": {
     "api_key": "在此填火山方舟 API Key",
     "endpoint": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-    "model": "doubao-seed-1-6-vision-250815",
+    "model": "doubao-seed-2-1-lite-260915",
     "max_tokens": 300
   },
   "cache_dir": "assets/cache",

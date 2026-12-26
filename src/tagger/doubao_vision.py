@@ -74,7 +74,7 @@ class DoubaoVisionProvider(VisionProvider):
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, timeout=120) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         content = payload["choices"][0]["message"]["content"]
         return self._parse_tags(content)
