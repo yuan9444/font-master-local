@@ -132,7 +132,7 @@ def main():
     pft = sub.add_parser("font-tag")
     pft.add_argument("--limit", type=int, default=None)
     pft.add_argument("--dry", action="store_true")
-    pft.add_argument("--force", action="store_true", help="已有风格词的也强制重打")
+    pft.add_argument("--force", action="store_true", help="已有风格词也重新看图补漏（并集补充，不删旧标签）")
     pft.set_defaults(func=_cmd_font_tag)
 
     sub.add_parser("cleanup").set_defaults(func=_cmd_cleanup)

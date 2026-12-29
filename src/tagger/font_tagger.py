@@ -3,7 +3,7 @@
 
 口径：
 - 语种词（中文 / 英文 / 日文 / 韩文等）归「支持语种」列，本模块识别出的风格词并入「标签」；
-  合并时现有语种词与已有风格词原样保留，不清出。
+- AI 只做并集补充：已有语种词与已有风格词（含人工在飞书填写的）原样保留，不删除、不替换；
 - 本地有未回写改动（dirty=1）的记录不覆盖；无预览图的字体跳过。
 """
 import os
@@ -97,10 +97,9 @@ def tag_fonts(limit: int | None = None, dry_run: bool = False, force: bool = Fal
 
         existing = jload(r["tags"], [])
         keep_lang, keep_styles = _split_lang(existing)
-        # force 全量重打：风格词以模型本次判定为准（旧不准标签一并纠正）；
-        # 非 force：仅补空缺，保留已有风格词。语种词始终保留。
-        old_styles = [] if force else keep_styles
-        merged = _dedup(keep_lang + old_styles + new_styles)
+        # AI 只做并集补充：已有风格词（含人工填写）一律保留，不删除、不替换；
+        # force 仅用于重新看图补漏，不会清掉旧标签。要纠正旧标签请走手动 font-tag-set 入口。
+        merged = _dedup(keep_lang + keep_styles + new_styles)
 
         if not dry_run:
             conn.execute(
